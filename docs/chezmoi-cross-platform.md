@@ -45,7 +45,7 @@ Existing gating vars:
    or be OS-gated.
 5. **Linux-desktop-only config** — Hyprland/waybar/systemd/gtk/fontconfig
    etc. go in the `{{- if not $isLinuxDesktop }}` ignore block. macOS-only
-   (AeroSpace, borders, `defaults`) needs an equivalent darwin gate.
+   (AeroSpace, `defaults`) needs an equivalent darwin gate.
 6. **WSL specifics** — no systemd unless enabled; GUI may be absent
    (`.gui = false`); Windows-side files have CRLF and no exec bit; `/mnt/c`
    is slow and case-insensitive.

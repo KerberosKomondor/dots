@@ -26,10 +26,6 @@
 
 config-version = 2
 
-after-startup-command = [
-  'exec-and-forget borders active_color=0xff8be9fd inactive_color=0xff44475a width=2.0 style=round'
-]
-
 start-at-login = true
 auto-reload-config = true
 

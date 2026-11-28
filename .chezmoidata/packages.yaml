@@ -65,10 +65,8 @@ packages:
   brew:
     - gh
     - rtk
-  brewGui:
-    - FelixKratz/formulae/borders # JankyBorders, focus border for AeroSpace
+  brewGui: []
   caskGui:
     - firefox
     - kitty
-    - alt-tab
     - nikitabobko/tap/aerospace
