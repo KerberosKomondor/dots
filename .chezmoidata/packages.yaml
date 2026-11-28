@@ -70,3 +70,5 @@ packages:
     - firefox
     - kitty
     - nikitabobko/tap/aerospace
+    - font-commit-mono-nerd-font # kitty, AGS; Linux gets it from the nerd-fonts group
+    - font-noto-color-emoji # kitty symbol_map emoji fallback

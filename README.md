@@ -51,8 +51,9 @@ first.
    overwrites `.zshrc`.
 7. [Apply the dotfiles](#chezmoi). This also installs everything in `packages.yaml`.
 8. Grant AeroSpace Accessibility permission (see [AeroSpace](#aerospace)).
-9. [Apply the Claude config](#claude-config).
-10. [nvm](#nvm).
+9. Install [Claude Code](#claude-code).
+10. [Apply the Claude config](#claude-config).
+11. [nvm](#nvm).
 
 ## Arch Linux
 
@@ -69,7 +70,7 @@ first.
 4. Install [oh-my-zsh](#zsh).
 5. [Apply the dotfiles](#chezmoi), then run the `doas pacman` command it prints.
 6. Install [paru](#paru), then run the `paru` command it printed.
-7. [Apply the Claude config](#claude-config), [rtk](#rtk), [nvm](#nvm).
+7. Install [Claude Code](#claude-code), then [apply the Claude config](#claude-config), [rtk](#rtk), [nvm](#nvm).
 
 ## GitHub SSH key
 
@@ -163,6 +164,17 @@ The dotfile repos are on the `KerberosKomondor` account, reached through the
    ```zsh
    exec zsh
    ```
+
+## Claude Code
+
+Use the official installer on every OS. It installs to `~/.local/bin/claude` and updates
+itself; the Homebrew `claude-code` cask doesn't auto-update and lags behind.
+
+```zsh
+curl -fsSL https://claude.ai/install.sh | bash
+```
+
+Run `claude` and sign in through the browser.
 
 ## Claude config
 
