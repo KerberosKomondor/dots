@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Caps Lock -> Left Control on every keyboard, reapplied at each login.
+     hidutil mappings don't survive a reboot on their own. Codes are HID usages:
+     0x700000039 (Caps Lock) = 30064771129, 0x7000000E0 (Left Control) = 30064771296. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>local.capslock-to-control</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/bin/hidutil</string>
+    <string>property</string>
+    <string>--set</string>
+    <string>{"UserKeyMapping":[{"HIDKeyboardModifierMappingSrc":30064771129,"HIDKeyboardModifierMappingDst":30064771296}]}</string>
+  </array>
+  <key>RunAtLoad</key>
+  <true/>
+</dict>
+</plist>

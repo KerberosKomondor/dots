@@ -18,27 +18,7 @@ first.
 
 ## macOS
 
-1. Install [Homebrew](https://brew.sh), then load it in the current shell:
-
-   ```zsh
-   eval "$(/opt/homebrew/bin/brew shellenv)"
-   ```
-
-2. Install Bitwarden, chezmoi and a browser:
-
-   ```zsh
-   brew install bitwarden-cli chezmoi
-   brew install --cask firefox
-   ```
-
-3. Log in to Bitwarden (a new-device code may be emailed) and unlock it in this shell:
-
-   ```zsh
-   bw login
-   export BW_SESSION="$(bw unlock --raw)"
-   ```
-
-4. Set the hostname. Each command pops up an admin password dialog:
+1. Set the hostname first. Each command pops up an admin password dialog:
 
    ```zsh
    scutil --set ComputerName  my-mac
@@ -46,10 +26,35 @@ first.
    scutil --set HostName      my-mac
    ```
 
+   Open a new terminal afterwards so it picks up the name.
+
+2. Install [Homebrew](https://brew.sh), then put it on the PATH for this and every future shell
+   (the dotfiles don't set it up):
+
+   ```zsh
+   echo 'eval "$(/opt/homebrew/bin/brew shellenv)"' >> ~/.zprofile
+   eval "$(/opt/homebrew/bin/brew shellenv)"
+   ```
+
+3. Install Bitwarden, chezmoi and a browser:
+
+   ```zsh
+   brew install bitwarden-cli chezmoi
+   brew install --cask firefox
+   ```
+
+4. Log in to Bitwarden (a new-device code may be emailed). You'll need it for the GitHub
+   password in the next step; the unlock comes later, right before `chezmoi apply`:
+
+   ```zsh
+   bw login
+   ```
+
 5. Set up the [GitHub SSH key](#github-ssh-key).
 6. Install [oh-my-zsh](#zsh). It must come before `chezmoi apply`, because its installer
    overwrites `.zshrc`.
-7. [Apply the dotfiles](#chezmoi). This also installs everything in `packages.yaml`.
+7. [Apply the dotfiles](#chezmoi). This also installs everything in `packages.yaml` and
+   [remaps Caps Lock](#caps-lock--control).
 8. Grant AeroSpace Accessibility permission (see [AeroSpace](#aerospace)).
 9. Install [Claude Code](#claude-code).
 10. [Apply the Claude config](#claude-config).
@@ -60,17 +65,18 @@ first.
 1. As root (doas isn't set up yet):
 
    ```zsh
-   pacman -S --needed opendoas git chezmoi bitwarden-cli
+   pacman -S --needed opendoas git chezmoi bitwarden-cli zsh openssh
    ```
 
    Then configure `/etc/doas.conf`.
 
-2. Log in to Bitwarden and unlock it, as in macOS step 3.
+2. Log in to Bitwarden: `bw login`.
 3. Set up the [GitHub SSH key](#github-ssh-key) (skip the `UseKeychain` lines).
 4. Install [oh-my-zsh](#zsh).
 5. [Apply the dotfiles](#chezmoi), then run the `doas pacman` command it prints.
 6. Install [paru](#paru), then run the `paru` command it printed.
-7. Install [Claude Code](#claude-code), then [apply the Claude config](#claude-config), [rtk](#rtk), [nvm](#nvm).
+7. Install [rtk](#rtk) before Claude Code: its hook fails on every Bash call without it.
+8. Install [Claude Code](#claude-code), then [apply the Claude config](#claude-config) and [nvm](#nvm).
 
 ## GitHub SSH key
 
@@ -151,9 +157,10 @@ The dotfile repos are on the `KerberosKomondor` account, reached through the
    A `work` class needs the Bitwarden items `jira-api-token`, `atlassian-cloud-id` and
    `azure-api-token`.
 
-2. Apply them, with Bitwarden unlocked in the same shell:
+2. Unlock Bitwarden, then apply in the same shell (templates read secrets through `BW_SESSION`):
 
    ```zsh
+   export BW_SESSION="$(bw unlock --raw)"
    chezmoi apply
    ```
 
@@ -247,14 +254,25 @@ systemctl --user enable <services in .config/systemctl/user>
 ```
 
 
-## Stupid fucking capslock key
+## Caps Lock → Control
 
-localectl set-x11-keymap us pc105 "" ctrl:nocaps,terminate:ctrl_alt_bksp
+- **Hyprland**: `kb_options = "ctrl:nocaps"` in `dot_config/hypr/hyprland.lua`, applied with
+  the dotfiles.
+- **macOS**: applied with the dotfiles. `~/Library/LaunchAgents/local.capslock-to-control.plist`
+  runs `hidutil` at every login, and `run_onchange_after_macos-capslock.sh.tmpl` applies it
+  right away. Leave System Settings → Keyboard → Modifier Keys at the default, since a per-keyboard
+  setting there can override it. To undo it until the next login:
+  `hidutil property --set '{"UserKeyMapping":[]}'`.
+- **WSL**: the key never reaches Linux, so remap it on the Windows side. Use PowerToys
+  (`winget install Microsoft.PowerToys`) → Keyboard Manager → Remap a key → Caps Lock to
+  Ctrl (Left).
+- **X11 / console** (no Hyprland):
 
-### old
+  ```zsh
+  localectl set-x11-keymap us pc105 "" ctrl:nocaps,terminate:ctrl_alt_bksp
+  ```
 
-This method is pretty annoying
-[caps2esc](https://www.ejmastnak.com/tutorials/arch/caps2esc/)
+  Older, more annoying method: [caps2esc](https://www.ejmastnak.com/tutorials/arch/caps2esc/).
 
 ## Teams
 

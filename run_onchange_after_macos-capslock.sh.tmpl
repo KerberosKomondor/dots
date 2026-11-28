@@ -1,0 +1,10 @@
+{{- if eq .chezmoi.os "darwin" -}}
+#!/bin/sh
+# Apply the Caps Lock -> Control mapping now, without waiting for the next login.
+# The LaunchAgent (~/Library/LaunchAgents/local.capslock-to-control.plist) reapplies it
+# at every login. Reruns when the plist changes:
+# plist hash {{ include "private_Library/LaunchAgents/local.capslock-to-control.plist" | sha256sum }}
+set -e
+/usr/bin/hidutil property --set '{"UserKeyMapping":[{"HIDKeyboardModifierMappingSrc":30064771129,"HIDKeyboardModifierMappingDst":30064771296}]}' >/dev/null
+echo "macos-capslock: Caps Lock now acts as Control."
+{{- end }}
