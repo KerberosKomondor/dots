@@ -1,0 +1,74 @@
+# Package lists, read by run_onchange_after_install-packages.sh.tmpl.
+# Edit here, not in README.md. chezmoi reruns the script whenever a list changes:
+#   macOS:  installs anything missing with `brew bundle` (no root needed)
+#   Linux:  prints the `doas pacman` / `paru` command for anything missing; never runs doas
+#   WSL:    skipped (apt names differ, no list yet)
+# "Gui" lists apply only when chezmoi's `gui` prompt was answered true.
+packages:
+  # Same name in pacman and Homebrew, every machine.
+  common:
+    - git
+    - neovim
+    - jq
+    - bitwarden-cli # bw: res/env_vars.sh.tmpl + chezmoi-claude bitwarden lookups; `bw login` once
+    - chezmoi
+    - zellij
+    - yazi
+    - fzf
+    - direnv
+    - git-delta # delta: session-diff skill (~/docs/session-diff.md); pages through less
+    - shellcheck # lints scripts before committing to either chezmoi source
+    - starship
+    - eza
+    - bat
+
+  # Linux (pacman), every machine.
+  pacman:
+    - opendoas # provides doas
+    - less # macOS ships its own
+    - github-cli # brew name: gh
+    - rust # cargo, to build rtk (see README); macOS gets rtk from brew
+    - alsa-utils
+    - bluez
+    - bluez-utils
+    - fatsort
+    - accountsservice
+  pacmanGui:
+    - firefox
+    - xfce4-settings
+    - flameshot
+    - udiskie
+    - rofi
+    - solaar
+    - nerd-fonts # group
+    - cmus
+    - lightdm
+    - dex
+    - zenity
+    - zathura
+    - zathura-cb
+    - zathura-pdf-mupdf
+    - mplayer
+    - mpd
+    - mpc
+    - rmpc
+    - freerdp
+    - hyprlock
+
+  # Linux (AUR, via paru).
+  aur: []
+  aurGui:
+    - blueberry
+    - noto-fonts-emoji-git
+
+  # macOS (Homebrew).
+  brew:
+    - gh
+    - rtk
+  brewGui:
+    - FelixKratz/formulae/borders # JankyBorders, focus border for AeroSpace
+  caskGui:
+    - firefox
+    - kitty
+    - alt-tab
+    - nikitabobko/tap/aerospace

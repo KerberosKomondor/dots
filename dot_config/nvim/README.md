@@ -20,8 +20,7 @@ sudo pacman -S go \
   luacheck \
   clang \
   cmake \
-  sqlite \
-  lazygit
+  sqlite
 ```
 
 ### AUR requirements

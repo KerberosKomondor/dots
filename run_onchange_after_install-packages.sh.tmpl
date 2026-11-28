@@ -1,0 +1,74 @@
+#!/bin/sh
+# Installs (macOS) or reports (Linux) the packages in .chezmoidata/packages.yaml.
+# run_onchange_: chezmoi reruns this whenever the rendered list below changes.
+# To rerun without a list change: chezmoi state delete-bucket --bucket=entryState
+set -e
+{{- $gui := .gui }}
+{{- $isWSL := false }}
+{{- if eq .chezmoi.os "linux" }}
+{{-   $isWSL = contains "microsoft" (.chezmoi.kernel.osrelease | lower) }}
+{{- end }}
+
+{{- if eq .chezmoi.os "darwin" }}
+
+if ! command -v brew >/dev/null 2>&1; then
+  echo "install-packages: brew not found, skipping. Install Homebrew (README) and rerun chezmoi apply." >&2
+  exit 0
+fi
+
+brewfile=$(mktemp)
+trap 'rm -f "$brewfile"' EXIT
+cat > "$brewfile" <<'EOF'
+{{- range .packages.common }}
+brew "{{ . }}"
+{{- end }}
+{{- range .packages.brew }}
+brew "{{ . }}"
+{{- end }}
+{{- if $gui }}
+{{-   range .packages.brewGui }}
+brew "{{ . }}"
+{{-   end }}
+{{-   range .packages.caskGui }}
+cask "{{ . }}"
+{{-   end }}
+{{- end }}
+EOF
+
+brew bundle install --no-upgrade --file="$brewfile"
+
+{{- else if and (eq .chezmoi.os "linux") (not $isWSL) }}
+
+if ! command -v pacman >/dev/null 2>&1; then
+  echo "install-packages: pacman not found, skipping." >&2
+  exit 0
+fi
+
+# Prints " name" for each package that's neither installed (directly or via
+# provides) nor a group with installed members. Read-only, no root.
+missing() {
+  for p in "$@"; do
+    pacman -T "$p" >/dev/null 2>&1 || pacman -Qg "$p" >/dev/null 2>&1 || printf ' %s' "$p"
+  done
+}
+
+pac=$(missing
+{{- range .packages.common }} {{ . | quote }}{{ end }}
+{{- range .packages.pacman }} {{ . | quote }}{{ end }}
+{{- if $gui }}{{ range .packages.pacmanGui }} {{ . | quote }}{{ end }}{{ end }})
+aur=$(missing
+{{- range .packages.aur }} {{ . | quote }}{{ end }}
+{{- if $gui }}{{ range .packages.aurGui }} {{ . | quote }}{{ end }}{{ end }})
+
+if [ -n "$pac" ] || [ -n "$aur" ]; then
+  echo "install-packages: missing packages. Run:"
+  if [ -n "$pac" ]; then echo "  doas pacman -S --needed$pac"; fi
+  if [ -n "$aur" ]; then echo "  paru -S --needed$aur"; fi
+fi
+exit 0
+
+{{- else }}
+
+echo "install-packages: no package list for this OS (WSL/other), skipping." >&2
+
+{{- end }}
