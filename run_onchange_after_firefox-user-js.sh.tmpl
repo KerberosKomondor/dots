@@ -1,0 +1,14 @@
+#!/bin/sh
+# Link ~/res/firefox-user.js into every Firefox profile (profile dir names are
+# random per machine, so chezmoi can't target them directly).
+# user.js hash: {{ include "res/firefox-user.js" | sha256sum }}
+src="$HOME/res/firefox-user.js"
+[ -f "$src" ] || exit 0
+for d in \
+  "$HOME"/.mozilla/firefox/*/ \
+  "$HOME"/.var/app/org.mozilla.firefox/.mozilla/firefox/*/ \
+  "$HOME/Library/Application Support/Firefox/Profiles"/*/; do
+  [ -f "${d}prefs.js" ] || continue
+  ln -sf "$src" "${d}user.js" && echo "firefox user.js -> $d"
+done
+true
