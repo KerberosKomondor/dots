@@ -56,6 +56,9 @@ symbol_map U+274A-U+276B   Noto Color Emoji
 # ⎾⎿ (Claude Code's "⎿ Done" tool-result connector): Noto Sans Symbols
 # is not installed on macOS; STIX Two Math ships with the OS and has both.
 symbol_map U+23BE-U+23BF   STIX Two Math
+# Enclosed Alphanumerics (①, ⓘ, Ⓐ…): neither CommitMono nor Menlo has any
+# of them, so they rendered as boxes. STIX Two Math covers all 160.
+symbol_map U+2460-U+24FF   STIX Two Math
 {{- else }}
 symbol_map U+23BE-U+23BF   Noto Sans Symbols
 {{- end }}
