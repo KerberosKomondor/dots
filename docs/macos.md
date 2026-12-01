@@ -40,9 +40,26 @@ closest available primitive or dropped entirely — see comments at the top of
 - rofi, cliphist, pactl volume, dictate-daemon, xfreerdp/teams-tile scripts → Linux-specific tooling, not ported
 - Volume keys → unnecessary, macOS hardware media keys already work natively
 
+## Private helper apps (start at login)
+
+Four Swift apps from private repos, cloned to `~/code/<repo>`:
+
+- `thaw`: menu bar item hider (Thaw.app)
+- `borders`: focused-window border, replaces JankyBorders (Borders.app)
+- `switcher`: AltTab-like window switcher (Switcher.app)
+- `launcher`: rofi-like app launcher (Launcher.app)
+
+Install or update one: `cd ~/code/<repo> && git pull && ./Scripts/build-app.sh && rm -rf ~/Applications/<App>.app && cp -R .build/release/<App>.app ~/Applications/`, then `launchctl kickstart -k gui/$(id -u)/local.<repo>`.
+
+LaunchAgents `private_Library/LaunchAgents/local.<repo>.plist.tmpl` start each binary at login (`RunAtLoad`). `KeepAlive` relaunches only on a crash, not a clean quit. Added 2026-11-30.
+
+Known issues:
+- The build signs ad hoc, so macOS may drop the Accessibility grant after each rebuild. Re-grant it in System Settings > Privacy & Security > Accessibility.
+- A fresh machine needs the clone and build steps before the agents can start. Until then, launchd logs a missing-binary error at each login.
+
 ## System defaults
 
-`res/macos-defaults.sh` — Dock auto-hide (no delay, fast animation) so
+`res/macos-defaults.sh` — Dock on the left edge, auto-hide (no delay, fast animation) so
 AeroSpace can tile into the space the Dock would otherwise reserve. Run it
 after a fresh install / macOS reset.
 

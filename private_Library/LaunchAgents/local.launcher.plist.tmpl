@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Starts Launcher at login. App is built from the private repo
+     KerberosKomondor/launcher (~/code/launcher, ./Scripts/build-app.sh) and copied to
+     ~/Applications. Relaunches on crash, not on a clean quit. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>local.launcher</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>{{ .chezmoi.homeDir }}/Applications/Launcher.app/Contents/MacOS/Launcher</string>
+  </array>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <dict>
+    <key>SuccessfulExit</key>
+    <false/>
+  </dict>
+  <key>ProcessType</key>
+  <string>Interactive</string>
+</dict>
+</plist>
