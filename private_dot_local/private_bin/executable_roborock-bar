@@ -23,20 +23,23 @@ import asyncio
 import json
 import logging
 import os
+import signal
 import time
 from pathlib import Path
 
 from roborock.data import UserData
 from roborock.devices.device_manager import UserParams, create_device_manager
+from roborock.devices.cache import CacheData
 from roborock.devices.file_cache import FileCache
 from roborock.roborock_typing import RoborockCommand
 
 DATA_DIR = Path.home() / ".local/share/roborock"
 CREDS = DATA_DIR / "creds.json"
-CACHE = DATA_DIR / "cache.pickle"
+CACHE = DATA_DIR / "cache.json"
 RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"))
 STATE_FILE = RUNTIME / "roborock.json"
 SOCK = RUNTIME / "roborock.sock"
+PHASE_FILE = RUNTIME / "roborock-phase.json"  # survives daemon restarts mid-job
 
 ACTIVE_POLL = 5     # seconds, while it's off the dock doing something
 IDLE_POLL = 60      # seconds, while docked/charging
@@ -59,20 +62,84 @@ def write_state(data: dict) -> None:
     tmp.replace(STATE_FILE)
 
 
-def snapshot(device) -> dict:
+# Robot-reported "cleaning" states -> what it's actually doing is decided by mode/phase
+CLEANING = {"cleaning", "segment_cleaning", "zoned_cleaning", "spot_cleaning",
+            "segment_mopping", "zoned_mopping", "robot_status_mopping"}
+WASHING = {"washing_the_mop", "washing_the_mop_2", "going_to_wash_the_mop"}
+WHERE = {"segment_cleaning": "rooms", "zoned_cleaning": "zone", "spot_cleaning": "spot"}
+
+
+class Phase:
+    """Tracks vacuum-pass vs mop-pass within one job.
+
+    The robot doesn't report which pass of a vacuum-then-mop job it's on. It does
+    lift the mops for the vacuum pass and returns to wash them before mopping, so
+    a mop wash after area has been cleaned marks the switch. (Pre-wash at job start
+    happens at 0 m2 and is ignored.) Keyed by last_clean_t, which is the job start.
+    """
+
+    def __init__(self) -> None:
+        try:
+            d = json.loads(PHASE_FILE.read_text())
+            self.job, self.mopping = d["job"], d["mopping"]
+        except Exception:
+            self.job, self.mopping = None, False
+
+    def update(self, s, state: str) -> bool:
+        job = s.last_clean_t
+        if job != self.job or state in DOCKED:
+            self.job, self.mopping = job, False
+        if state in WASHING and (s.clean_area or 0) > 0:
+            self.mopping = True
+        PHASE_FILE.write_text(json.dumps({"job": self.job, "mopping": self.mopping}))
+        return self.mopping
+
+
+def activity(state: str, mode: str | None, mopping: bool) -> str | None:
+    """Friendly "what is it doing" for cleaning states, else None."""
+    if state not in CLEANING:
+        return None
+    if "mopping" in state or mode == "mop":
+        doing = "Mopping"
+    elif mode == "vacuum":
+        doing = "Vacuuming"
+    elif mode == "vac_and_mop":
+        doing = "Mopping" if mopping else "Vacuuming"
+    else:
+        doing = "Cleaning"
+    where = WHERE.get(state)
+    return f"{doing} {where}" if where else doing
+
+
+def _safe(fn):
+    try:
+        return fn()
+    except Exception:
+        return None
+
+
+def snapshot(device, phase: Phase) -> dict:
     s = device.v1_properties.status
     state = s.state.name if s.state is not None else "unknown"
+    mode = _safe(lambda: s.current_cleaning_mode_name)
+    mopping = phase.update(s, state)
+    state_label = (s.state_name or state).replace("_", " ").capitalize()
     err = s.error_code_name if s.error_code is not None and s.error_code.value != 0 else None
     return {
         "ok": True,
         "name": device.name,
         "state": state,
-        "label": (s.state_name or state).replace("_", " ").capitalize(),
+        "label": activity(state, mode, mopping) or state_label,
+        "state_label": state_label,
+        "phase": "mop" if mopping else "vacuum",
         "battery": s.battery,
         "area_m2": s.square_meter_clean_area,
         "clean_time_s": s.clean_time,
         "percent": s.clean_percent,  # only on models with is_support_clean_estimate, else null
         "error": err.replace("_", " ").capitalize() if err else None,
+        "mode": mode,   # vacuum / mop / vac+mop
+        "fan": _safe(lambda: s.fan_speed_name),
+        "water": _safe(lambda: s.water_mode_name),
         "docked": state in DOCKED,
     }
 
@@ -81,6 +148,7 @@ class Bridge:
     def __init__(self) -> None:
         self.device = None
         self.wake = asyncio.Event()
+        self.phase = Phase()
 
     async def handle_cmd(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         line = (await reader.readline()).decode().strip()
@@ -108,34 +176,54 @@ class Bridge:
             user_data=UserData.from_dict(creds["user_data"]),
             base_url=creds.get("base_url"),
         )
-        manager = await create_device_manager(params, cache=FileCache(CACHE))
+        # JSON, not the default pickle: cached trait data holds closures pickle can't handle
+        cache = FileCache(
+            CACHE,
+            serialize_fn=lambda v: json.dumps(v.as_dict()).encode(),
+            deserialize_fn=lambda b: CacheData.from_dict(json.loads(b)),
+        )
+        manager = await create_device_manager(params, cache=cache)
+        # Persist network info (vacuum's LAN IP) now: the cloud lookup for it is the
+        # flaky step, and FileCache only writes on flush. Also flush on SIGTERM.
+        loop = asyncio.get_running_loop()
+        stop = asyncio.Event()
+        loop.add_signal_handler(signal.SIGTERM, stop.set)
         vacuums = [d for d in await manager.get_devices() if d.v1_properties is not None]
         if not vacuums:
             raise RuntimeError("no V1 Roborock vacuum on this account")
         self.device = vacuums[0]
         await self.device.v1_properties.start()  # feature discovery + push-update listener
         log.info("using %s (%s)", self.device.name, self.device.product.model)
+        await cache.flush()
 
         SOCK.unlink(missing_ok=True)
         server = await asyncio.start_unix_server(self.handle_cmd, path=str(SOCK))
         os.chmod(SOCK, 0o600)
-        async with server:
-            while True:
-                try:
-                    await self.device.v1_properties.status.refresh()
-                    snap = snapshot(self.device)
-                except Exception as e:
-                    log.warning("refresh failed: %s", e)
-                    snap = {"ok": False, "error": str(e)}
-                write_state(snap)
-                delay = ACTIVE_POLL if snap.get("ok") and not snap["docked"] else IDLE_POLL
-                self.wake.clear()
-                try:
-                    # after a command, re-poll quickly so the bar reflects it
-                    await asyncio.wait_for(self.wake.wait(), timeout=delay)
-                    await asyncio.sleep(2)
-                except TimeoutError:
-                    pass
+        poll = asyncio.create_task(self.poll())
+        await stop.wait()
+        poll.cancel()
+        server.close()
+        await cache.flush()
+        await manager.close()
+        log.info("stopped")
+
+    async def poll(self) -> None:
+        while True:
+            try:
+                await asyncio.wait_for(self.device.v1_properties.status.refresh(), timeout=30)
+                snap = snapshot(self.device, self.phase)
+            except Exception as e:
+                log.warning("refresh failed: %s", e)
+                snap = {"ok": False, "error": str(e)}
+            write_state(snap)
+            delay = ACTIVE_POLL if snap.get("ok") and not snap["docked"] else IDLE_POLL
+            self.wake.clear()
+            try:
+                # after a command, re-poll quickly so the bar reflects it
+                await asyncio.wait_for(self.wake.wait(), timeout=delay)
+                await asyncio.sleep(2)
+            except TimeoutError:
+                pass
 
 
 async def main() -> None:

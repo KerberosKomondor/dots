@@ -6,6 +6,7 @@ PartOf=graphical-session.target
 ConditionPathExists=%h/.local/share/roborock/creds.json
 
 [Service]
+Environment=PYTHONUNBUFFERED=1
 ExecStart=%h/.local/bin/roborock-bar
 Restart=always
 RestartSec=30

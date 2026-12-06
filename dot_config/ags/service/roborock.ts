@@ -64,7 +64,7 @@ export function fmtDuration(s?: number | null): string {
 
 // Short "how far along" text for the bar: percent when the model reports it, else area
 export function progressText(v: VacuumStatus): string {
-  if (v.percent != null) return `${v.percent}%`
+  if (v.percent) return `${v.percent}%`  // 0 during end-of-job mop wash -> fall back to area
   if (v.area_m2 != null) return `${v.area_m2}m²`
   return ""
 }

@@ -81,7 +81,7 @@ export default function VacuumPopup(gdkmonitor: Gdk.Monitor) {
           minValue={0}
           maxValue={100}
           value={vacuum.as(v => v.percent ?? 0)}
-          visible={vacuum.as(v => v.percent != null)}
+          visible={vacuum.as(v => !!v.percent)}
         />
 
         <box spacing={6} homogeneous>
