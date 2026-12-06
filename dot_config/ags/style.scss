@@ -826,7 +826,7 @@ popover.tray-menu {
   background: transparent;
   border: none;
   border-radius: 4px;
-  color: #50fa7b;
+  color: #2dd4bf;
   padding: 0 6px;
 
   &:hover { background: #44475a; }
@@ -835,7 +835,7 @@ popover.tray-menu {
 .releases-icon { font-size: 14px; }
 
 .releases-badge {
-  background: #ff5555;
+  background: #ff79c6;
   color: #f8f8f2;
   border-radius: 8px;
   font-size: 9px;
@@ -885,4 +885,58 @@ popover.tray-menu {
   .release-status { font-size: 13px; }
   .release-status.done    { color: #50fa7b; }
   .release-status.pending { color: #ffb86c; }
+}
+
+/* Roborock vacuum (hidden while docked) */
+.vacuum-btn {
+  background: transparent;
+  border: none;
+  border-radius: 4px;
+  color: #ff79c6;
+  padding: 0 6px;
+
+  &:hover { background: #44475a; }
+  &.error { color: #ff5555; }
+}
+
+.vacuum-icon { font-size: 14px; }
+.vacuum-progress { color: #bd93f9; }
+.vacuum-battery { color: #6272a4; font-size: 11px; }
+
+.VacuumPopup {
+  background: transparent;
+
+  .vacuum-popup {
+    background: #282a36;
+    border: 1px solid #44475a;
+    border-radius: 10px;
+    padding: 16px;
+    min-width: 300px;
+  }
+
+  .vacuum-popup-icon { color: #8be9fd; font-size: 26px; }
+  .vacuum-name { color: #f8f8f2; font-weight: bold; }
+  .vacuum-state { color: #bd93f9; font-size: 11px; }
+  .vacuum-error { color: #ff5555; }
+
+  .vacuum-percent trough { min-height: 6px; border-radius: 3px; background: #44475a; }
+  .vacuum-percent block.filled { border-radius: 3px; background: #8be9fd; }
+
+  .vacuum-stat {
+    background: #44475a;
+    border-radius: 8px;
+    padding: 8px;
+  }
+  .vacuum-stat-value { color: #f8f8f2; font-weight: bold; }
+  .vacuum-stat-label { color: #6272a4; font-size: 9px; font-weight: bold; letter-spacing: 1px; }
+
+  .vacuum-action {
+    background: #44475a;
+    border: none;
+    border-radius: 8px;
+    color: #f8f8f2;
+    padding: 6px;
+
+    &:hover { background: #6272a4; }
+  }
 }

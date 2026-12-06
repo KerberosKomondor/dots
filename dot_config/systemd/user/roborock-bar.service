@@ -1,0 +1,14 @@
+[Unit]
+Description=Roborock vacuum status bridge for AGS bar
+Documentation=file://%h/docs/roborock.md
+After=graphical-session.target network-online.target
+PartOf=graphical-session.target
+ConditionPathExists=%h/.local/share/roborock/creds.json
+
+[Service]
+ExecStart=%h/.local/bin/roborock-bar
+Restart=always
+RestartSec=30
+
+[Install]
+WantedBy=graphical-session.target

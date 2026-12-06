@@ -11,6 +11,7 @@ import Notifications from "./Notifications"
 import Tray from "./Tray"
 import Weather from "./Weather"
 import Releases from "./Releases"
+import Vacuum from "./Vacuum"
 
 export default function Bar(gdkmonitor: Gdk.Monitor) {
   const { TOP, LEFT, RIGHT } = Astal.WindowAnchor
@@ -34,6 +35,7 @@ export default function Bar(gdkmonitor: Gdk.Monitor) {
         <box halign={Gtk.Align.END} class="bar-right" spacing={10}>
           <Cmus />
           <Tray />
+          <Vacuum />
           <Releases />
           <Notifications />
           <Volume />

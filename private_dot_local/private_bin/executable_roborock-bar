@@ -1,0 +1,152 @@
+#!/usr/bin/env python3
+# Re-exec under the dedicated venv (~/.local/share/roborock/.venv) if python-roborock isn't importable.
+import os, sys
+_VENV_PY = os.path.expanduser("~/.local/share/roborock/.venv/bin/python")
+try:
+    import roborock  # noqa: F401
+except ImportError:
+    if sys.executable != _VENV_PY and os.path.exists(_VENV_PY):
+        os.execv(_VENV_PY, [_VENV_PY, *sys.argv])
+    sys.exit("python-roborock missing: uv venv ~/.local/share/roborock/.venv && uv pip install --python ~/.local/share/roborock/.venv/bin/python python-roborock")
+"""Roborock -> AGS bridge daemon.
+
+Polls every Roborock V1 vacuum on the account (local TCP when reachable, cloud MQTT
+fallback — python-roborock picks) and writes the first one's status to
+$XDG_RUNTIME_DIR/roborock.json for ~/.config/ags/service/roborock.ts to read.
+
+Also listens on $XDG_RUNTIME_DIR/roborock.sock for one-line commands from the bar:
+start | pause | dock | stop
+
+Creds come from `roborock-login` (~/.local/share/roborock/creds.json).
+"""
+import asyncio
+import json
+import logging
+import os
+import time
+from pathlib import Path
+
+from roborock.data import UserData
+from roborock.devices.device_manager import UserParams, create_device_manager
+from roborock.devices.file_cache import FileCache
+from roborock.roborock_typing import RoborockCommand
+
+DATA_DIR = Path.home() / ".local/share/roborock"
+CREDS = DATA_DIR / "creds.json"
+CACHE = DATA_DIR / "cache.pickle"
+RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"))
+STATE_FILE = RUNTIME / "roborock.json"
+SOCK = RUNTIME / "roborock.sock"
+
+ACTIVE_POLL = 5     # seconds, while it's off the dock doing something
+IDLE_POLL = 60      # seconds, while docked/charging
+# States where the robot is parked on its dock — bar hides the widget for these
+DOCKED = {"charging", "charging_complete", "device_offline"}
+COMMANDS = {
+    "start": RoborockCommand.APP_START,
+    "pause": RoborockCommand.APP_PAUSE,
+    "dock": RoborockCommand.APP_CHARGE,
+    "stop": RoborockCommand.APP_STOP,
+}
+
+log = logging.getLogger("roborock-bar")
+
+
+def write_state(data: dict) -> None:
+    data["updated"] = int(time.time())
+    tmp = STATE_FILE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data))
+    tmp.replace(STATE_FILE)
+
+
+def snapshot(device) -> dict:
+    s = device.v1_properties.status
+    state = s.state.name if s.state is not None else "unknown"
+    err = s.error_code_name if s.error_code is not None and s.error_code.value != 0 else None
+    return {
+        "ok": True,
+        "name": device.name,
+        "state": state,
+        "label": (s.state_name or state).replace("_", " ").capitalize(),
+        "battery": s.battery,
+        "area_m2": s.square_meter_clean_area,
+        "clean_time_s": s.clean_time,
+        "percent": s.clean_percent,  # only on models with is_support_clean_estimate, else null
+        "error": err.replace("_", " ").capitalize() if err else None,
+        "docked": state in DOCKED,
+    }
+
+
+class Bridge:
+    def __init__(self) -> None:
+        self.device = None
+        self.wake = asyncio.Event()
+
+    async def handle_cmd(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        line = (await reader.readline()).decode().strip()
+        cmd = COMMANDS.get(line)
+        reply = "ok"
+        if cmd is None:
+            reply = f"unknown command {line!r}"
+        elif self.device is None:
+            reply = "no device"
+        else:
+            try:
+                await self.device.v1_properties.command.send(cmd)
+                self.wake.set()
+            except Exception as e:  # report back to caller, keep daemon alive
+                reply = f"error: {e}"
+        log.info("cmd %s -> %s", line, reply)
+        writer.write((reply + "\n").encode())
+        await writer.drain()
+        writer.close()
+
+    async def run(self) -> None:
+        creds = json.loads(CREDS.read_text())
+        params = UserParams(
+            username=creds["email"],
+            user_data=UserData.from_dict(creds["user_data"]),
+            base_url=creds.get("base_url"),
+        )
+        manager = await create_device_manager(params, cache=FileCache(CACHE))
+        vacuums = [d for d in await manager.get_devices() if d.v1_properties is not None]
+        if not vacuums:
+            raise RuntimeError("no V1 Roborock vacuum on this account")
+        self.device = vacuums[0]
+        await self.device.v1_properties.start()  # feature discovery + push-update listener
+        log.info("using %s (%s)", self.device.name, self.device.product.model)
+
+        SOCK.unlink(missing_ok=True)
+        server = await asyncio.start_unix_server(self.handle_cmd, path=str(SOCK))
+        os.chmod(SOCK, 0o600)
+        async with server:
+            while True:
+                try:
+                    await self.device.v1_properties.status.refresh()
+                    snap = snapshot(self.device)
+                except Exception as e:
+                    log.warning("refresh failed: %s", e)
+                    snap = {"ok": False, "error": str(e)}
+                write_state(snap)
+                delay = ACTIVE_POLL if snap.get("ok") and not snap["docked"] else IDLE_POLL
+                self.wake.clear()
+                try:
+                    # after a command, re-poll quickly so the bar reflects it
+                    await asyncio.wait_for(self.wake.wait(), timeout=delay)
+                    await asyncio.sleep(2)
+                except TimeoutError:
+                    pass
+
+
+async def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+    logging.getLogger("roborock").setLevel(logging.WARNING)
+    try:
+        await Bridge().run()
+    except Exception as e:
+        write_state({"ok": False, "error": str(e)})
+        raise
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

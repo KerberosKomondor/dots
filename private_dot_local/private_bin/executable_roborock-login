@@ -1,0 +1,63 @@
+#!/usr/bin/env python3
+# Re-exec under the dedicated venv (~/.local/share/roborock/.venv) if python-roborock isn't importable.
+import os, sys
+_VENV_PY = os.path.expanduser("~/.local/share/roborock/.venv/bin/python")
+try:
+    import roborock  # noqa: F401
+except ImportError:
+    if sys.executable != _VENV_PY and os.path.exists(_VENV_PY):
+        os.execv(_VENV_PY, [_VENV_PY, *sys.argv])
+    sys.exit("python-roborock missing: uv venv ~/.local/share/roborock/.venv && uv pip install --python ~/.local/share/roborock/.venv/bin/python python-roborock")
+"""Two-step Roborock email-code login (non-interactive, so it can run from scripts).
+
+  roborock-login request <email>        # Roborock emails a code
+  roborock-login verify  <email> <code> # exchanges code for a token, saves creds
+
+Creds land in ~/.local/share/roborock/creds.json (chmod 600), read by roborock-bar.
+"""
+import asyncio
+import json
+import os
+import sys
+from pathlib import Path
+
+from roborock.web_api import RoborockApiClient
+
+CREDS = Path.home() / ".local/share/roborock/creds.json"
+# Roborock binds the emailed code to header_clientid, which the library derives from a
+# random per-process device id. Persist it so `verify` (a separate process) matches `request`.
+DEVICE_ID = Path.home() / ".local/share/roborock/device_id"
+
+
+def client(email: str) -> RoborockApiClient:
+    c = RoborockApiClient(email)
+    DEVICE_ID.parent.mkdir(parents=True, exist_ok=True)
+    if DEVICE_ID.exists():
+        c._device_identifier = DEVICE_ID.read_text().strip()
+    else:
+        DEVICE_ID.write_text(c._device_identifier)
+    return c
+
+
+async def main(argv: list[str]) -> int:
+    if len(argv) == 2 and argv[0] == "request":
+        await client(argv[1]).request_code_v4()
+        print(f"Code sent to {argv[1]}. Run: roborock-login verify {argv[1]} <code>")
+        return 0
+    if len(argv) == 3 and argv[0] == "verify":
+        email, code = argv[1], argv[2]
+        c = client(email)
+        user_data = await c.code_login_v4(code)
+        base_url = await c.base_url
+        CREDS.parent.mkdir(parents=True, exist_ok=True)
+        fd = os.open(CREDS, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as f:
+            json.dump({"email": email, "base_url": base_url, "user_data": user_data.as_dict()}, f, indent=2)
+        print(f"Logged in. Saved {CREDS}")
+        return 0
+    print("usage: roborock-login request <email> | verify <email> <code>", file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(asyncio.run(main(sys.argv[1:])))

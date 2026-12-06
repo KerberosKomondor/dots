@@ -10,6 +10,7 @@ import NotificationHistory from "./widget/NotificationHistory"
 import VolumePopup from "./widget/VolumePopup"
 import ReleasesPopup from "./widget/ReleasesPopup"
 import DictatePill from "./widget/DictatePill"
+import VacuumPopup from "./widget/VacuumPopup"
 import { createState } from "ags"
 
 export const [dashboardVisible, setDashboardVisible] = createState(false)
@@ -18,6 +19,7 @@ export const [calendarVisible, setCalendarVisible] = createState(false)
 export const [notifHistoryVisible, setNotifHistoryVisible] = createState(false)
 export const [volumeVisible, setVolumeVisible] = createState(false)
 export const [releasesVisible, setReleasesVisible] = createState(false)
+export const [vacuumVisible, setVacuumVisible] = createState(false)
 
 function closeAllPopups(): void {
   setDashboardVisible(false)
@@ -26,6 +28,7 @@ function closeAllPopups(): void {
   setNotifHistoryVisible(false)
   setVolumeVisible(false)
   setReleasesVisible(false)
+  setVacuumVisible(false)
 }
 
 // Toggle one popup, closing any other popups that are open
@@ -63,5 +66,6 @@ app.start({
     VolumePopup(rightMonitor)
     ReleasesPopup(rightMonitor)
     DictatePill(rightMonitor)
+    VacuumPopup(rightMonitor)
   },
 })
