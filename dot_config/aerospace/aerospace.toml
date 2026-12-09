@@ -78,7 +78,7 @@ run = ['move-node-to-workspace 10']
 
 [[on-window-detected]]
 if.app-id = 'com.fidelity.activetrader'
-run = ['move-node-to-workspace 9']
+run = ['move-node-to-workspace 4']
 
 [[on-window-detected]]
 if.app-id = 'com.apple.Music'
