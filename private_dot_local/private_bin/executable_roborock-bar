@@ -115,6 +115,17 @@ def activity(state: str, mode: str | None, mopping: bool, room: str | None = Non
     return f"{doing} {where}" if where else doing
 
 
+def load_cache(raw: bytes) -> CacheData | None:
+    """Parse cache.json; an empty or corrupt file (e.g. truncated by a reboot
+    mid-flush) counts as no cache, so the library rebuilds it from the cloud
+    instead of the daemon crash-looping."""
+    try:
+        return CacheData.from_dict(json.loads(raw))
+    except (ValueError, TypeError, KeyError) as error:
+        log.warning("ignoring unreadable cache %s: %s", CACHE, error or "empty file")
+        return None
+
+
 def _safe(fn):
     try:
         return fn()
@@ -189,7 +200,7 @@ class Bridge:
         cache = FileCache(
             CACHE,
             serialize_fn=lambda v: json.dumps(v.as_dict()).encode(),
-            deserialize_fn=lambda b: CacheData.from_dict(json.loads(b)),
+            deserialize_fn=load_cache,
         )
         manager = await create_device_manager(params, cache=cache)
         # Persist network info (vacuum's LAN IP) now: the cloud lookup for it is the
