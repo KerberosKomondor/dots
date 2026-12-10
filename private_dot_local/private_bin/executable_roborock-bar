@@ -43,6 +43,8 @@ PHASE_FILE = RUNTIME / "roborock-phase.json"  # survives daemon restarts mid-job
 
 ACTIVE_POLL = 5     # seconds, while it's off the dock doing something
 IDLE_POLL = 60      # seconds, while docked/charging
+ROOM_POLL = 15      # seconds between map fetches (cloud) while cleaning, for current room
+ROOM_STALE = 60     # drop the room name if no successful map fetch for this long
 # States where the robot is parked on its dock — bar hides the widget for these
 DOCKED = {"charging", "charging_complete", "device_offline"}
 COMMANDS = {
@@ -95,7 +97,7 @@ class Phase:
         return self.mopping
 
 
-def activity(state: str, mode: str | None, mopping: bool) -> str | None:
+def activity(state: str, mode: str | None, mopping: bool, room: str | None = None) -> str | None:
     """Friendly "what is it doing" for cleaning states, else None."""
     if state not in CLEANING:
         return None
@@ -107,6 +109,8 @@ def activity(state: str, mode: str | None, mopping: bool) -> str | None:
         doing = "Mopping" if mopping else "Vacuuming"
     else:
         doing = "Cleaning"
+    if room:
+        return f"{doing} · {room}"
     where = WHERE.get(state)
     return f"{doing} {where}" if where else doing
 
@@ -118,7 +122,7 @@ def _safe(fn):
         return None
 
 
-def snapshot(device, phase: Phase) -> dict:
+def snapshot(device, phase: Phase, room: str | None) -> dict:
     s = device.v1_properties.status
     state = s.state.name if s.state is not None else "unknown"
     mode = _safe(lambda: s.current_cleaning_mode_name)
@@ -129,7 +133,8 @@ def snapshot(device, phase: Phase) -> dict:
         "ok": True,
         "name": device.name,
         "state": state,
-        "label": activity(state, mode, mopping) or state_label,
+        "label": activity(state, mode, mopping, room) or state_label,
+        "room": room,
         "state_label": state_label,
         "phase": "mop" if mopping else "vacuum",
         "battery": s.battery,
@@ -149,6 +154,10 @@ class Bridge:
         self.device = None
         self.wake = asyncio.Event()
         self.phase = Phase()
+        self.room_names: dict[int, str] = {}
+        self.room: str | None = None
+        self.room_at = 0.0       # time of last successful map fetch
+        self.room_tried = 0.0    # time of last attempt
 
     async def handle_cmd(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         line = (await reader.readline()).decode().strip()
@@ -195,6 +204,7 @@ class Bridge:
         await self.device.v1_properties.start()  # feature discovery + push-update listener
         log.info("using %s (%s)", self.device.name, self.device.product.model)
         await cache.flush()
+        await self.load_room_names()
 
         SOCK.unlink(missing_ok=True)
         server = await asyncio.start_unix_server(self.handle_cmd, path=str(SOCK))
@@ -207,11 +217,44 @@ class Bridge:
         await manager.close()
         log.info("stopped")
 
+    async def load_room_names(self) -> None:
+        try:
+            rooms = self.device.v1_properties.rooms
+            await asyncio.wait_for(rooms.refresh(), timeout=30)
+            self.room_names = {k: v.name for k, v in rooms.room_map.items() if v.name}
+            log.info("rooms: %s", ", ".join(self.room_names.values()))
+        except Exception as e:
+            log.warning("room names unavailable: %s", e)
+
+    async def update_room(self, state: str) -> None:
+        """Current room from the map's robot position. Map comes over cloud MQTT only,
+        so this is best-effort: failures just leave the label without a room."""
+        now = time.time()
+        if state not in CLEANING:
+            self.room = None
+            return
+        if now - self.room_tried >= ROOM_POLL:
+            self.room_tried = now
+            try:
+                mc = self.device.v1_properties.map_content
+                await asyncio.wait_for(mc.refresh(), timeout=20)
+                seg = mc.map_data.vacuum_room if mc.map_data else None
+                if seg is not None and not self.room_names:
+                    await self.load_room_names()
+                self.room = self.room_names.get(seg) if seg is not None else None
+                self.room_at = now
+            except Exception as e:
+                log.debug("map fetch failed: %s", e)
+        if now - self.room_at > ROOM_STALE:
+            self.room = None
+
     async def poll(self) -> None:
         while True:
             try:
                 await asyncio.wait_for(self.device.v1_properties.status.refresh(), timeout=30)
-                snap = snapshot(self.device, self.phase)
+                s = self.device.v1_properties.status
+                await self.update_room(s.state.name if s.state is not None else "unknown")
+                snap = snapshot(self.device, self.phase, self.room)
             except Exception as e:
                 log.warning("refresh failed: %s", e)
                 snap = {"ok": False, "error": str(e)}
