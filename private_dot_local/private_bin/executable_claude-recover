@@ -1,0 +1,179 @@
+#!/usr/bin/env python3
+"""claude-recover: list the Claude chats active before the last crash and reopen the ones you pick.
+
+Each picked chat opens in its own zellij tab. Outside zellij, the resume commands are printed instead.
+Docs: ~/docs/wsl-crash-recovery.md
+"""
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+from datetime import datetime
+from pathlib import Path
+
+HOME = Path.home()
+# Transcripts are shared between accounts; history.jsonl and sessions/ are not.
+ACCOUNTS = {"claude": HOME / ".claude", "claude-cfc": HOME / ".claude-cfc"}
+SESSION_ID = re.compile(r"^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$")
+TAB_RENAME = re.compile(rb"""zellij-rename-tab\.sh (?:\\"|')([^'"\\<>$]{2,40})(?:\\"|')""")
+SECONDS_BETWEEN_TABS = 5  # each chat starts about 20 MCP processes
+
+
+def run(*command):
+    try:
+        return subprocess.run(command, capture_output=True, text=True, timeout=20).stdout.strip()
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+def crash_time():
+    """Last journal entry of the previous boot, else the start of this boot."""
+    lines = run("journalctl", "-b", "-1", "-n", "1", "-o", "short-unix", "--no-pager").splitlines()
+    try:
+        return float(lines[-1].split()[0])
+    except (IndexError, ValueError):
+        pass
+    if sys.platform == "darwin":
+        match = re.search(r"sec = (\d+)", run("sysctl", "-n", "kern.boottime"))
+        return float(match.group(1)) if match else time.time()
+    match = re.search(r"^btime (\d+)", Path("/proc/stat").read_text(), re.M)
+    return float(match.group(1)) if match else time.time()
+
+
+def open_session_ids():
+    open_ids = set()
+    for config_dir in ACCOUNTS.values():
+        for registry_file in (config_dir / "sessions").glob("*.json"):
+            try:
+                session = json.loads(registry_file.read_text())
+                command = run("ps", "-p", str(int(session["pid"])), "-o", "command=")
+            except (OSError, ValueError, KeyError):
+                continue
+            if "claude" in command:
+                open_ids.add(session.get("sessionId"))
+    return open_ids
+
+
+def last_json_value(content, row_type, key):
+    position = content.rfind(b'"type":"%s"' % row_type.encode())
+    if position < 0:
+        return ""
+    line_start = content.rfind(b"\n", 0, position) + 1
+    line_end = content.find(b"\n", position)
+    try:
+        return json.loads(content[line_start : line_end if line_end > 0 else None]).get(key, "")
+    except ValueError:
+        return ""
+
+
+def read_chat(path, before):
+    """Describe the chat as it was at `before`; rows written after a resume are ignored."""
+    content = path.read_bytes()
+    end = len(content)
+    while end > 0:
+        line_start = content.rfind(b"\n", 0, end) + 1
+        try:
+            row = json.loads(content[line_start:end])
+            if row.get("type") in ("user", "assistant"):
+                stamp = datetime.fromisoformat(row["timestamp"].replace("Z", "+00:00")).timestamp()
+                if stamp <= before:
+                    break
+        except (ValueError, KeyError, AttributeError):
+            pass  # a crash can leave a half-written line
+        end = line_start - 1
+    else:
+        return None
+    if row.get("entrypoint", "cli") != "cli":
+        return None
+    content = content[:end]
+    first_cwd = re.search(rb'"cwd":"([^"]+)"', content)
+    tab_names = TAB_RENAME.findall(content)
+    title = last_json_value(content, "custom-title", "customTitle")
+    tab_name = tab_names[-1].decode(errors="replace") if tab_names else title
+    return {
+        "id": path.stem,
+        "last_active": stamp,
+        "tab": (tab_name or path.stem[:8])[:20],
+        "prompt": " ".join(str(last_json_value(content, "last-prompt", "lastPrompt")).split()),
+        "cwd": first_cwd.group(1).decode() if first_cwd else str(HOME),
+    }
+
+
+def find_account(session_id):
+    needle = session_id.encode()
+    matches = []
+    for command, config_dir in ACCOUNTS.items():
+        try:
+            position = (config_dir / "history.jsonl").read_bytes().rfind(needle)
+        except OSError:
+            continue
+        if position >= 0:
+            matches.append(command)
+    # A chat used from both accounts reopens on the Teams one.
+    return matches[-1] if matches else "claude"
+
+
+def parse_picks(answer, count):
+    if answer.strip().lower() in ("a", "all"):
+        return list(range(count))
+    picks = [int(number) - 1 for number in re.findall(r"\d+", answer)]
+    return [pick for pick in dict.fromkeys(picks) if 0 <= pick < count]
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Reopen the Claude chats that a crash closed.")
+    parser.add_argument("--hours", type=float, default=16, help="how far before the crash to look (default 16)")
+    parser.add_argument("--before", help='crash time, if detected wrong: "YYYY-MM-DD HH:MM"')
+    parser.add_argument("--list", action="store_true", help="only list, open nothing")
+    options = parser.parse_args()
+
+    before = datetime.fromisoformat(options.before).timestamp() if options.before else crash_time()
+    oldest = before - options.hours * 3600
+    open_ids = open_session_ids()
+    chats, already_open = [], []
+    for path in (HOME / ".claude" / "projects").glob("*/*.jsonl"):
+        if not SESSION_ID.match(path.stem) or path.stat().st_mtime < oldest:
+            continue
+        chat = read_chat(path, before)
+        if chat and chat["last_active"] >= oldest:
+            (already_open if chat["id"] in open_ids else chats).append(chat)
+    chats.sort(key=lambda chat: chat["last_active"], reverse=True)
+
+    print(f"Crash: {datetime.fromtimestamp(before):%a %b %d %H:%M}. Chats active in the {options.hours:g}h before it:\n")
+    for number, chat in enumerate(chats, 1):
+        print(f"{number:3}. {datetime.fromtimestamp(chat['last_active']):%a %H:%M}  {chat['tab']:20}  {chat['prompt'][:70]}")
+    if already_open:
+        print("\nAlready open: " + ", ".join(chat["tab"] for chat in already_open))
+    if not chats:
+        print("Nothing to reopen.")
+        return
+    if options.list:
+        return
+
+    try:
+        picks = parse_picks(input("\nReopen which? (e.g. 1 3, or all; Enter for none) "), len(chats))
+    except (EOFError, KeyboardInterrupt):
+        print()
+        return
+    for position, pick in enumerate(picks):
+        chat = chats[pick]
+        resume = f"{find_account(chat['id'])} --resume {chat['id']}"
+        if not Path(chat["cwd"]).is_dir():
+            print(f"Skipped {chat['tab']}: folder {chat['cwd']} is gone")
+        elif not os.environ.get("ZELLIJ"):  # "0" is a valid value
+            print(f"cd '{chat['cwd']}' && {resume}")
+        else:
+            if position:
+                time.sleep(SECONDS_BETWEEN_TABS)
+            # Interactive zsh so the claude function and claude-cfc alias apply; the shell stays after exit.
+            result = subprocess.run(
+                ["zellij", "action", "new-tab", "--no-focus", "--name", chat["tab"], "--cwd", chat["cwd"],
+                 "--", "zsh", "-ic", f"{resume}; exec zsh"], stdout=subprocess.DEVNULL)
+            print(f"{'Opened' if result.returncode == 0 else 'FAILED to open'} {chat['tab']}")
+
+
+if __name__ == "__main__":
+    main()
