@@ -169,8 +169,9 @@ def main():
             if position:
                 time.sleep(SECONDS_BETWEEN_TABS)
             # Interactive zsh so the claude function and claude-cfc alias apply; the shell stays after exit.
+            # --close-on-exit: leaving that shell closes the tab instead of zellij's re-run/shell/exit prompt.
             result = subprocess.run(
-                ["zellij", "action", "new-tab", "--no-focus", "--name", chat["tab"], "--cwd", chat["cwd"],
+                ["zellij", "action", "new-tab", "--no-focus", "--close-on-exit", "--name", chat["tab"], "--cwd", chat["cwd"],
                  "--", "zsh", "-ic", f"{resume}; exec zsh"], stdout=subprocess.DEVNULL)
             print(f"{'Opened' if result.returncode == 0 else 'FAILED to open'} {chat['tab']}")
 
