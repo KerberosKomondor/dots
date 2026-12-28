@@ -12,16 +12,25 @@ export default function Tray() {
         {(item) => {
           let popover: Gtk.PopoverMenu | null = null
 
-          const rebuildPopover = (self: Gtk.Widget) => {
-            if (popover) {
-              popover.unparent()
+          let currentModel: typeof item.menuModel | null = null
+
+          // menuModel notifies on every root menu change, often with the same
+          // object. Rebuilding then binds a new menu halfway through an update,
+          // which desyncs GTK's item count and segfaults. The popover already
+          // follows changes inside a model, so rebuild only for a new one.
+          const syncPopover = (self: Gtk.Widget) => {
+            const model = item.menuModel
+            if (model !== currentModel) {
+              popover?.unparent()
               popover = null
+              currentModel = model
+              if (model) {
+                popover = Gtk.PopoverMenu.new_from_model(model)
+                popover.add_css_class("tray-menu")
+                popover.set_parent(self)
+              }
             }
-            if (!item.menuModel) return
-            popover = Gtk.PopoverMenu.new_from_model(item.menuModel)
-            popover.add_css_class("tray-menu")
-            popover.set_parent(self)
-            if (item.actionGroup)
+            if (popover && item.actionGroup)
               popover.insert_action_group("dbusmenu", item.actionGroup)
           }
 
@@ -30,9 +39,9 @@ export default function Tray() {
               class="tray-item"
               tooltipMarkup={createBinding(item, "tooltipMarkup")}
               $={(self: Gtk.Button) => {
-                rebuildPopover(self)
-                const disposeMenu = createBinding(item, "menuModel").subscribe(() => rebuildPopover(self))
-                const disposeActions = createBinding(item, "actionGroup").subscribe(() => rebuildPopover(self))
+                syncPopover(self)
+                const disposeMenu = createBinding(item, "menuModel").subscribe(() => syncPopover(self))
+                const disposeActions = createBinding(item, "actionGroup").subscribe(() => syncPopover(self))
                 onCleanup(() => {
                   disposeMenu()
                   disposeActions()
